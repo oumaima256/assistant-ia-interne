@@ -56,6 +56,9 @@ def build_chunks_from_pdf(pdf_path):
     return docs
 
 
+#testing oumaima branch 
+
+
 # --- Construction de tous les chunks, document par document ---
 final_chunks = []
 pdf_paths = glob.glob("documents/*.pdf")

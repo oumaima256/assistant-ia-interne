@@ -14,6 +14,8 @@ def health():
     return {"status": "ok"}
 
 
+
+
 @app.post("/ask")
 def ask(payload: Question):
     reponse, resultats, type_question, docs_pertinents = repondre(
