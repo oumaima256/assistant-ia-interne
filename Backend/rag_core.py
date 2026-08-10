@@ -1,6 +1,8 @@
 from dotenv import load_dotenv
 from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
 from langchain_chroma import Chroma
+from typing import TypedDict, List
+from langgraph.graph import StateGraph, END
 
 load_dotenv()
 
@@ -12,40 +14,18 @@ vectorstore = Chroma(
     embedding_function=embeddings
 )
 
-CATALOGUE_RESUMES = {
-    r"documents\procedure_demande_conges.pdf": (
-        "Procédure de demande de congés : objectif du document, délai à respecter pour une demande "
-        "de plus de 3 jours consécutifs, délai pour une demande de moins de 3 jours, étapes de la "
-        "demande (connexion à l'outil RH, sélection du type de congé, transmission au manager), "
-        "délai dont dispose le manager pour répondre, procédure d'escalade aux ressources humaines "
-        "en cas d'absence de réponse, cas particulier des congés exceptionnels (mariage, naissance, "
-        "décès) et justificatif à fournir."
-    ),
-    r"documents\procedure_acces_vpn.pdf": (
-        "Procédure d'accès VPN : objectif du document, prérequis (compte Active Directory, "
-        "approbation du responsable hiérarchique), étapes de configuration (envoi de la demande via "
-        "le portail IT, délai de création et d'envoi du certificat VPN, installation du client "
-        "FortiClient, importation du certificat, connexion avec les identifiants Active Directory), "
-        "cas des nouveaux collègues et délai d'accès, problèmes fréquents (erreur de certificat "
-        "invalide, synchronisation de l'horloge système) et contact du support IT."
-    ),
-    r"documents\procedure_demande_materiel.pdf": (
-        "Demande de matériel informatique : objectif du document, matériel standard fourni "
-        "automatiquement à l'arrivée (ordinateur portable, chargeur, souris) et différence de "
-        "configuration selon le poste, procédure de demande de matériel supplémentaire (ouverture "
-        "de ticket, justification métier, validation du manager et du responsable IT), délai de "
-        "traitement moyen pour du matériel standard, délai pour du matériel spécifique à commander, "
-        "procédure de remplacement de matériel défectueux et délai de diagnostic par un technicien IT."
-    ),
-    r"documents\procedure_reinitialisation_mot_de_passe.pdf": (
-        "Réinitialisation du mot de passe : objectif du document, cas du mot de passe expiré "
-        "(délai d'expiration automatique tous les 90 jours, avertissement avant expiration, "
-        "critères de complexité du nouveau mot de passe), cas du mot de passe oublié (portail de "
-        "self-service, méthodes d'authentification par question de sécurité ou code SMS, procédure "
-        "en cas d'impossibilité d'accès au portail avec contact du support IT), et bonnes pratiques "
-        "de sécurité (non-réutilisation, non-communication par email)."
-    ),
-}
+import json
+
+CATALOGUE_PATH = "catalogue_resumes.json"
+
+try:
+    with open(CATALOGUE_PATH, "r", encoding="utf-8") as f:
+        _catalogue_brut = json.load(f)
+    CATALOGUE_RESUMES = {doc: infos["resume"] for doc, infos in _catalogue_brut.items()}
+except FileNotFoundError:
+    raise RuntimeError(
+        f"{CATALOGUE_PATH} introuvable — lance ingestion.py avant de démarrer le backend."
+    )
 
 
 def classifier_question(llm, question: str, catalogue: dict) -> str:
@@ -178,3 +158,88 @@ def repondre(llm, vectorstore, question: str, catalogue: dict):
     contexte = "\n\n".join([doc.page_content for doc in resultats])
     reponse = generer_reponse(llm, contexte, question)
     return reponse, resultats, type_question, docs_pertinents
+
+# ============================================================
+# Partie LangGraph 
+# ============================================================
+
+class RAGState(TypedDict):
+    question: str
+    type_question: str
+    docs_pertinents: List[str]
+    resultats: list
+    contexte: str
+    reponse: str
+
+
+def node_classify(state: RAGState) -> RAGState:
+    """Nœud 1 : détermine si la question est 'cible' ou 'agregation'."""
+    type_q = classifier_question(llm, state["question"], CATALOGUE_RESUMES)
+    return {**state, "type_question": type_q}
+
+
+def node_select_documents(state: RAGState) -> RAGState:
+    """Nœud 2 (uniquement branche agregation) : sélectionne les documents
+    concernés par la question, avant la recherche vectorielle."""
+    docs = selectionner_documents_pertinents(llm, state["question"], CATALOGUE_RESUMES)
+    return {**state, "docs_pertinents": docs}
+
+
+def node_retrieve(state: RAGState) -> RAGState:
+    """Nœud 3 : recherche vectorielle. Se base sur docs_pertinents (résultat
+    réel de la sélection), pas sur type_question (simple intention), pour
+    rester robuste même si la sélection de documents échoue silencieusement."""
+    question = state["question"]
+    docs_pertinents = state.get("docs_pertinents")
+
+    if docs_pertinents:
+        retriever = vectorstore.as_retriever(
+            search_kwargs={"k": 16, "filter": {"source": {"$in": docs_pertinents}}}
+        )
+    else:
+        retriever = vectorstore.as_retriever(search_kwargs={"k": 4})
+
+    resultats = retriever.invoke(question)
+    return {**state, "resultats": resultats}
+
+
+def node_generate(state: RAGState) -> RAGState:
+    """Nœud 4 : génère la réponse finale à partir des chunks récupérés."""
+    contexte = "\n\n".join([doc.page_content for doc in state["resultats"]])
+    reponse = generer_reponse(llm, contexte, state["question"])
+    return {**state, "contexte": contexte, "reponse": reponse}
+
+
+def route_after_classify(state: RAGState) -> str:
+    """Décide vers quel nœud aller après classify, selon le type détecté."""
+    return "select_documents" if state["type_question"] == "agregation" else "retrieve"
+
+
+def build_graph():
+    """Construit et compile le graphe LangGraph."""
+    builder = StateGraph(RAGState)
+
+    builder.add_node("classify", node_classify)
+    builder.add_node("select_documents", node_select_documents)
+    builder.add_node("retrieve", node_retrieve)
+    builder.add_node("generate", node_generate)
+
+    builder.set_entry_point("classify")
+
+    builder.add_conditional_edges(
+        "classify",
+        route_after_classify,
+        {
+            "select_documents": "select_documents",
+            "retrieve": "retrieve",
+        },
+    )
+
+    builder.add_edge("select_documents", "retrieve")
+    builder.add_edge("retrieve", "generate")
+    builder.add_edge("generate", END)
+
+    return builder.compile()
+
+
+graph = build_graph()

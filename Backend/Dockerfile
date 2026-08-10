@@ -1,12 +1,19 @@
-FROM python:3.13-slim #telecharge image de base qui contient python 3.13 et linux minimaliste
+# Télécharge l'image de base qui contient Python 3.13 et Linux minimaliste
+FROM python:3.13-slim
 
-WORKDIR /app  # crée dossier de travail dans cette image
+# Crée le dossier de travail dans l'image
+WORKDIR /app
 
-COPY requirements.txt . # copie ce fichier dans le dossier de travail de l image
-RUN pip install --no-cache-dir -r requirements.txt   #installe les dépendances du projet 
+# Copie le fichier des dépendances dans le dossier de travail de l'image
+COPY requirements.txt .
 
-COPY . .   # copie tous les fichiers du projet dans le dossier de travail de l image
+# Installe les dépendances du projet
+RUN pip install --no-cache-dir -r requirements.txt
 
-EXPOSE 8000 # le conteneur final construit à partir de cette image est prévu ecouter sur le port 8000
+# Copie tous les fichiers du projet dans le dossier de travail de l'image
+COPY . .
+
+# Le conteneur final construit à partir de cette image écoute sur le port 8000
+EXPOSE 8000
 
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
