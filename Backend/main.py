@@ -5,6 +5,8 @@ from rag_core import llm, vectorstore, CATALOGUE_RESUMES, repondre
 app = FastAPI(title="RAG Backend")
 
 
+#test new branch
+
 class Question(BaseModel):
     question: str
 
