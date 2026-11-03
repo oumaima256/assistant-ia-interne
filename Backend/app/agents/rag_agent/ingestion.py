@@ -2,14 +2,11 @@ import pdfplumber
 import glob
 import json
 import hashlib
-from dotenv import load_dotenv
 from langchain_core.documents import Document
-from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
 from langchain_chroma import Chroma
 
-load_dotenv()
-
-CATALOGUE_PATH = "catalogue_resumes.json"
+from app.shared.llm import embeddings, llm
+from app.shared.config import CATALOGUE_PATH, CHROMA_DB_PATH, DOCUMENTS_PATH
 
 
 def hash_fichier(pdf_path: str) -> str:
@@ -127,10 +124,7 @@ def construire_catalogue_et_chunks(pdf_paths, llm):
 
 
 if __name__ == "__main__":
-    embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001")
-    llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash")
-
-    pdf_paths = glob.glob("documents/*.pdf")
+    pdf_paths = glob.glob(f"{DOCUMENTS_PATH}/*.pdf")
     print(f"Nombre de documents trouvés : {len(pdf_paths)}")
 
     catalogue, final_chunks = construire_catalogue_et_chunks(pdf_paths, llm)
@@ -140,7 +134,7 @@ if __name__ == "__main__":
     vectorstore = Chroma.from_documents(
         documents=final_chunks,
         embedding=embeddings,
-        persist_directory="chroma_db"
+        persist_directory=CHROMA_DB_PATH
     )
     print("Chunks stockés dans ChromaDB avec succès")
 

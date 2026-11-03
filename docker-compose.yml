@@ -9,11 +9,11 @@ services:
     env_file:
       - .env
     volumes:
-      - ./Backend/chroma_db:/app/chroma_db
-      - ./Backend/documents:/app/documents
+      - ./Backend/app/agents/rag_agent/chroma_db:/app/app/agents/rag_agent/chroma_db
+      - ./Backend/app/agents/rag_agent/documents:/app/app/agents/rag_agent/documents
 
   frontend:
-    build: ./Front
+    build: ./Frontend
     container_name: rag_frontend
     ports:
       - "8501:8501"
