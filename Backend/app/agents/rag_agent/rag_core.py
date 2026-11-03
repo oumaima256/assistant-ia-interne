@@ -1,22 +1,15 @@
-from dotenv import load_dotenv
-from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
 from langchain_chroma import Chroma
 from typing import TypedDict, List
 from langgraph.graph import StateGraph, END
-
-load_dotenv()
-
-embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001")
-llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash")
-
-vectorstore = Chroma(
-    persist_directory="chroma_db",
-    embedding_function=embeddings
-)
-
 import json
 
-CATALOGUE_PATH = "catalogue_resumes.json"
+from app.shared.llm import embeddings, llm
+from app.shared.config import CATALOGUE_PATH, CHROMA_DB_PATH
+
+vectorstore = Chroma(
+    persist_directory=CHROMA_DB_PATH,
+    embedding_function=embeddings
+)
 
 try:
     with open(CATALOGUE_PATH, "r", encoding="utf-8") as f:
@@ -160,7 +153,7 @@ def repondre(llm, vectorstore, question: str, catalogue: dict):
     return reponse, resultats, type_question, docs_pertinents
 
 # ============================================================
-# Partie LangGraph 
+# Partie LangGraph
 # ============================================================
 
 class RAGState(TypedDict):

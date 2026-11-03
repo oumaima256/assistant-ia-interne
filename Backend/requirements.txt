@@ -7,3 +7,6 @@ langchain-chroma
 pdfplumber
 pydantic
 langgraph
+pandas
+langchain-groq
+langchain-community
