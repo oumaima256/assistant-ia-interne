@@ -13,26 +13,24 @@ Everything is orchestrated with **LangGraph**, exposed through a **FastAPI** bac
 
 ```mermaid
 flowchart TD
-    U[Employee question] --> F[Streamlit frontend :8501]
-    F --> A[FastAPI backend :8000<br/>POST /ask]
-    A --> R{Router<br/>LLM classifier}
+    U["Employee question"] --> F["Streamlit frontend (port 8501)"]
+    F --> A["FastAPI backend (port 8000) - POST /ask"]
+    A --> R{"Router: LLM classifier"}
 
-    R -->|procedures, rules, docs| RAG
-    R -->|figures, tickets, stats| SQL
+    R -->|"procedures, rules, docs"| C1
+    R -->|"figures, tickets, stats"| Q1
 
-    subgraph RAG [RAG agent - LangGraph]
-        direction TB
-        C1[classify<br/>target vs aggregation] -->|aggregation| S1[select_documents]
-        C1 -->|target| T1[retrieve]
+    subgraph RAGAGENT ["RAG agent - LangGraph"]
+        C1["classify: target or aggregation"] -->|"aggregation"| S1["select_documents"]
+        C1 -->|"target"| T1["retrieve"]
         S1 --> T1
-        T1 --> G1[generate answer]
+        T1 --> G1["generate answer"]
     end
 
-    subgraph SQL [SQL agent - LangGraph]
-        direction TB
-        Q1[generate_sql] --> V1[validate_sql]
-        V1 -->|accepted| E1[execute_sql<br/>read-only]
-        V1 -->|rejected| G2[generate answer]
+    subgraph SQLAGENT ["SQL agent - LangGraph"]
+        Q1["generate_sql"] --> V1["validate_sql"]
+        V1 -->|"accepted"| E1["execute_sql (read-only)"]
+        V1 -->|"rejected"| G2["generate answer"]
         E1 --> G2
     end
 ```
@@ -214,4 +212,5 @@ This is a working prototype. The following are the next steps I have identified:
 
 ## Author
 
-**[Your name]**: [LinkedIn](https://www.linkedin.com/) · [GitHub](https://github.com/)
+** Oumema Mechergui**: [LinkedIn] www.linkedin.com/in/oumema-mechergui-54b7852aa  · [GitHub] https://github.com/oumaima256 
+    [email] oumema.mechergui@fsb.ucar.tn
