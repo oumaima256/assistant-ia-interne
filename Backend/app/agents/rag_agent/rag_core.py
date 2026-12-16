@@ -71,17 +71,20 @@ Comment réinitialiser mon mot de passe et demander des congés ?
 Réponse :
 agregation
 
-Question :
+Question à classer (c'est la vraie question de l'employé, elle n'est jamais vide) :
 {question}
 
-Réponds uniquement par :
-cible
-ou
-agregation
+Réponds par un seul mot, sans phrase ni ponctuation : cible ou agregation.
 """
 
     reponse = llm.invoke(prompt)
-    return reponse.content.strip().lower()
+    texte = reponse.content.strip().lower().replace("é", "e")
+    if texte.startswith("agr"):
+        return "agregation"
+    if texte.startswith("cible"):
+        return "cible"
+    print(f"⚠️ Classification inattendue : {texte!r} — traitée comme 'agregation'")
+    return "agregation"
 
 
 def selectionner_documents_pertinents(llm, question: str, catalogue: dict) -> list[str]:
@@ -103,7 +106,20 @@ documents\\procedure_demande_conges.pdf, documents\\procedure_acces_vpn.pdf
 Réponds uniquement avec la liste des noms de fichiers exacts, séparés par une virgule, sans autre texte."""
     reponse = llm.invoke(prompt)
     noms = [n.strip() for n in reponse.content.split(",")]
-    return [n for n in noms if n in catalogue]
+
+    # Tolérant : on retrouve le document à partir du nom du fichier seul,
+    # et on renvoie la clé exacte du catalogue (celle de la 'source' dans Chroma).
+    par_nom = {doc.replace("\\", "/").split("/")[-1]: doc for doc in catalogue}
+    resultat = []
+    for n in noms:
+        nom_fichier = n.replace("\\", "/").split("/")[-1].strip().strip("'\"` ")
+        cle = par_nom.get(nom_fichier)
+        if cle and cle not in resultat:
+            resultat.append(cle)
+
+    if not resultat:
+        print(f"⚠️ Aucun document reconnu dans la réponse : {reponse.content!r}")
+    return resultat
 
 
 def rag_retrieval(llm, vectorstore, question: str, catalogue: dict):

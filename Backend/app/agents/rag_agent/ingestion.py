@@ -5,7 +5,7 @@ import hashlib
 from langchain_core.documents import Document
 from langchain_chroma import Chroma
 
-from app.shared.llm import embeddings, llm
+from app.shared.llm import embeddings
 from app.shared.config import CATALOGUE_PATH, CHROMA_DB_PATH, DOCUMENTS_PATH
 
 
@@ -61,7 +61,8 @@ def extract_sections(pdf_path):
 def resumer_document(llm, texte_complet: str, nom_fichier: str) -> str:
     """Génère un résumé orienté routage : liste concrète des thématiques
     couvertes, pour que le classifier puisse distinguer précisément
-    ce document des autres."""
+    ce document des autres.
+    (Non utilisée pour l'instant : les résumés viennent du catalogue restauré.)"""
     prompt = f"""Voici le contenu complet du document "{nom_fichier}" :
 
 {texte_complet}
@@ -87,10 +88,17 @@ Résumé :"""
     return reponse.content.strip()
 
 
-def construire_catalogue_et_chunks(pdf_paths, llm):
-    """Parcourt les PDF, réutilise les résumés déjà connus (via hash) et ne
-    génère un nouveau résumé que pour les documents nouveaux ou modifiés."""
-    catalogue_existant = charger_catalogue_existant()
+def normaliser_chemin(p):
+    """Clé stable 'documents\\<nom>.pdf' (format d'origine du catalogue),
+    quel que soit l'OS et que le chemin soit absolu ou relatif."""
+    nom = str(p).replace("\\", "/").split("/")[-1]
+    return "documents\\" + nom
+
+def construire_catalogue_et_chunks(pdf_paths):
+    """Génère uniquement les chunks. Les résumés viennent du catalogue
+    existant (restauré depuis GitHub) : aucun appel LLM."""
+    catalogue_brut = charger_catalogue_existant()
+    catalogue_existant = {normaliser_chemin(k): v for k, v in catalogue_brut.items()}
     nouveau_catalogue = {}
     final_chunks = []
 
@@ -101,23 +109,18 @@ def construire_catalogue_et_chunks(pdf_paths, llm):
             print(f"⚠️  Aucune section détectée dans {pdf_path} — document ignoré.")
             continue
 
-        hash_actuel = hash_fichier(pdf_path)
-        entree_existante = catalogue_existant.get(pdf_path)
+        cle = normaliser_chemin(pdf_path)
+        entree = catalogue_existant.get(cle)
 
-        if entree_existante and entree_existante.get("hash") == hash_actuel:
-            print(f"✓ {pdf_path} inchangé — résumé réutilisé (pas d'appel LLM)")
-            nouveau_catalogue[pdf_path] = entree_existante
-            resume = entree_existante["resume"]
+        if entree:
+            nouveau_catalogue[cle] = entree
         else:
-            print(f"↻ {pdf_path} nouveau ou modifié — génération du résumé...")
-            texte_complet = "\n\n".join([f"{titre}\n{contenu}" for titre, contenu in sections])
-            resume = resumer_document(llm, texte_complet, pdf_path)
-            nouveau_catalogue[pdf_path] = {"hash": hash_actuel, "resume": resume}
+            print(f"⚠️  {pdf_path} absent du catalogue — chunks créés, mais pas de résumé.")
 
         for titre, contenu in sections:
             final_chunks.append(Document(
                 page_content=f"{titre}\n{contenu}",
-                metadata={"source": pdf_path}
+                metadata={"source": cle}
             ))
 
     return nouveau_catalogue, final_chunks
@@ -127,7 +130,7 @@ if __name__ == "__main__":
     pdf_paths = glob.glob(f"{DOCUMENTS_PATH}/*.pdf")
     print(f"Nombre de documents trouvés : {len(pdf_paths)}")
 
-    catalogue, final_chunks = construire_catalogue_et_chunks(pdf_paths, llm)
+    catalogue, final_chunks = construire_catalogue_et_chunks(pdf_paths)
 
     print(f"Nombre de chunks créés : {len(final_chunks)}")
 
@@ -138,6 +141,9 @@ if __name__ == "__main__":
     )
     print("Chunks stockés dans ChromaDB avec succès")
 
-    with open(CATALOGUE_PATH, "w", encoding="utf-8") as f:
-        json.dump(catalogue, f, ensure_ascii=False, indent=2)
-    print(f"Catalogue de résumés sauvegardé dans {CATALOGUE_PATH}")
+    if catalogue:
+        with open(CATALOGUE_PATH, "w", encoding="utf-8") as f:
+            json.dump(catalogue, f, ensure_ascii=False, indent=2)
+        print(f"Catalogue de résumés sauvegardé dans {CATALOGUE_PATH} ({len(catalogue)} documents)")
+    else:
+        print("⚠️  Catalogue vide : fichier existant conservé, non écrasé.")
